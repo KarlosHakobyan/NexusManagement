@@ -1,0 +1,627 @@
+@page "/tasks"
+@attribute [Authorize]
+
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+
+@inject ApiClient Api
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Kanban Board</PageTitle>
+
+<div class="kanban-page">
+    <header class="kanban-topbar">
+        <div class="kanban-breadcrumbs">
+            <span>Workspace</span>
+            <span class="breadcrumb-separator">›</span>
+            <strong>Task management</strong>
+        </div>
+        <div class="kanban-top-actions">
+            <button class="kanban-quiet-button" @onclick="Load" disabled="@isLoading">
+                <span class="button-icon">↻</span> Refresh
+            </button>
+            <AuthorizeView Roles="Admin,Moderator">
+                <Authorized>
+                    <button class="kanban-primary-button" @onclick="ToggleCreatePanel">
+                        <span>＋</span> Add task
+                    </button>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+    </header>
+
+    <section class="kanban-title-row">
+        <div>
+            <span class="kanban-eyebrow">PROJECT WORKSPACE</span>
+            <h1>Cross-Functional Project Plan</h1>
+            <p>Plan, track and move work forward with your team.</p>
+        </div>
+        <div class="kanban-board-meta">
+            <span class="board-live-dot"></span>
+            <span>Board overview</span>
+            @if (tasks is not null)
+            {
+                <span class="board-meta-count">@tasks.Count tasks</span>
+            }
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="kanban-error" role="alert">@error</div>
+    }
+
+    <AuthorizeView Roles="Admin,Moderator">
+        <Authorized>
+            @if (showCreatePanel)
+            {
+                <section class="kanban-create-panel">
+                    <div class="create-panel-heading">
+                        <div>
+                            <span class="kanban-eyebrow">NEW WORK ITEM</span>
+                            <h2>Create a task</h2>
+                        </div>
+                        <button class="kanban-icon-button" title="Close" @onclick="ToggleCreatePanel">×</button>
+                    </div>
+                    <div class="kanban-form-grid">
+                        <label class="kanban-field">
+                            <span>Project ID</span>
+                            <input type="number" min="1" @bind="projectId" />
+                        </label>
+                        <label class="kanban-field kanban-field-wide">
+                            <span>Task title</span>
+                            <input placeholder="e.g. Design project proposal" maxlength="120" @bind="title" />
+                        </label>
+                        <label class="kanban-field kanban-field-wide">
+                            <span>Description</span>
+                            <input placeholder="What needs to be done?" @bind="description" />
+                        </label>
+                        <label class="kanban-field">
+                            <span>Priority</span>
+                            <select @bind="priority">
+                                <option value="0">Low</option>
+                                <option value="1">Medium</option>
+                                <option value="2">High</option>
+                                <option value="3">Critical</option>
+                            </select>
+                        </label>
+                        <label class="kanban-field">
+                            <span>Deadline</span>
+                            <input type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="deadline" @bind:format="yyyy-MM-dd" />
+                        </label>
+                    </div>
+                    <div class="create-panel-footer">
+                        <span class="kanban-form-hint">Tasks are added to the To do column.</span>
+                        <button class="kanban-primary-button" @onclick="Create" disabled="@isCreating">
+                            @(isCreating ? "Creating…" : "Create task")
+                        </button>
+                    </div>
+                </section>
+            }
+        </Authorized>
+    </AuthorizeView>
+
+    @if (isLoading)
+    {
+        <div class="kanban-loading"><span class="kanban-spinner"></span> Loading your board…</div>
+    }
+    else if (tasks is null)
+    {
+        <div class="kanban-empty-board">
+            <strong>We couldn't load the board</strong>
+            <span>Check your connection and try refreshing.</span>
+            <button class="kanban-primary-button" @onclick="Load">Try again</button>
+        </div>
+    }
+    else
+    {
+        <div class="kanban-board-scroll">
+            <div class="kanban-board">
+                @foreach (var column in columns)
+                {
+                    var columnTasks = GetTasks(column.Status);
+                    <section class="kanban-column" @key="column.Status">
+                        <header class="kanban-column-header">
+                            <div class="column-title-wrap">
+                                <span class="column-status-dot @column.DotClass"></span>
+                                <h2>@column.Title</h2>
+                                <span class="column-count">@columnTasks.Count</span>
+                            </div>
+                            <div class="column-actions">
+                                <button class="kanban-column-action" title="Add task" @onclick="ToggleCreatePanel">＋</button>
+                                <button class="kanban-column-action" title="More options" disabled>···</button>
+                            </div>
+                        </header>
+
+                        <div class="kanban-card-list @(dragOverStatus == column.Status ? "kanban-drop-active" : "")"
+                             @ondragenter:preventDefault="true"
+                             @ondragover:preventDefault="true"
+                             @ondragover="() => SetDragOver(column.Status)"
+                             @ondragleave="() => ClearDragOver(column.Status)"
+                             @ondrop:preventDefault="true"
+                             @ondrop:stopPropagation="true"
+                             @ondrop="() => DropOnColumn(column.Status)">
+                            @if (columnTasks.Count == 0)
+                            {
+                                <div class="kanban-column-empty">No tasks here yet</div>
+                            }
+                            else
+                            {
+                                @foreach (var task in columnTasks)
+                                {
+                                    <article class="kanban-task-card @(draggedTaskId == task.Id ? "kanban-task-dragging" : "")"
+                                             @key="task.Id"
+                                             draggable="true"
+                                             @ondragstart="() => StartDragging(task.Id)"
+                                             @ondragend="EndDragging">
+                                        <div class="task-card-topline">
+                                            <span class="task-project-tag">Project #@task.ProjectId</span>
+                                            <span class="task-priority @GetPriorityClass(task.Priority)">@task.Priority</span>
+                                        </div>
+                                        <h3>@task.Title</h3>
+                                        @if (!string.IsNullOrWhiteSpace(task.Description))
+                                        {
+                                            <p class="task-card-description">@task.Description</p>
+                                        }
+                                        <div class="task-card-bottom">
+                                            <div class="task-assignee">
+                                                <span class="task-avatar">@GetInitials(task.AssigneeName)</span>
+                                                <span>@(task.AssigneeName ?? "Unassigned")</span>
+                                            </div>
+                                            <div class="task-deadline">
+                                                <span>◷</span>
+                                                @if (task.DueDateUtc.HasValue)
+                                                {
+                                                    <span>@task.DueDateUtc.Value.ToLocalTime().ToString("dd MMM")</span>
+                                                }
+                                                else
+                                                {
+                                                    <span>No date</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div class="task-card-footer">
+                                            <span class="task-card-id">TASK-@task.Id.ToString("D3")</span>
+                                            <button type="button" class="task-card-open-label"
+                                                    @onclick="() => OpenTaskDetails(task.Id)"
+                                                    @onclick:stopPropagation="true">
+                                                Task details <span>↗</span>
+                                            </button>
+                                        </div>
+                                    </article>
+                                }
+                            }
+                        </div>
+                        <AuthorizeView Roles="Admin,Moderator">
+                            <Authorized>
+                                <button class="kanban-add-card" @onclick="ToggleCreatePanel">＋ Add task</button>
+                            </Authorized>
+                        </AuthorizeView>
+                    </section>
+                }
+            </div>
+        </div>
+    }
+    @if (showTaskDetails)
+    {
+        <div class="task-details-backdrop" @onclick="CloseTaskDetails">
+            <section class="task-details-modal" role="dialog" aria-modal="true"
+                     aria-label="Task details" @onclick:stopPropagation="true">
+                <header class="task-details-header">
+                    <div>
+                        <span class="kanban-eyebrow">TASK DETAILS</span>
+                        <h2>@(selectedTaskDetails?.Task.Title ?? "Loading task…")</h2>
+                        @if (selectedTaskDetails is not null)
+                        {
+                            <span class="task-details-id">TASK-@selectedTaskDetails.Task.Id.ToString("D3")</span>
+                        }
+                    </div>
+                    <button type="button" class="kanban-icon-button" title="Close" @onclick="CloseTaskDetails">×</button>
+                </header>
+
+                @if (isDetailsLoading)
+                {
+                    <div class="kanban-loading"><span class="kanban-spinner"></span> Loading task details…</div>
+                }
+                else if (!string.IsNullOrWhiteSpace(detailsError))
+                {
+                    <div class="kanban-error" role="alert">@detailsError</div>
+                }
+                else if (selectedTaskDetails is not null)
+                {
+                    <div class="task-details-content">
+                        <div class="task-details-main">
+                            <div class="task-details-meta-grid">
+                                <div><span>Status</span><strong>@GetStatusLabel(selectedTaskDetails.Task.Status)</strong></div>
+                                <div><span>Priority</span><strong>@selectedTaskDetails.Task.Priority</strong></div>
+                                <div><span>Assigned to</span><strong>@(selectedTaskDetails.Task.AssigneeName ?? "Unassigned")</strong></div>
+                                <div><span>Deadline</span><strong>@(selectedTaskDetails.Task.DueDateUtc?.ToLocalTime().ToString("dd MMM yyyy") ?? "No date")</strong></div>
+                            </div>
+                            <h3>Description</h3>
+                            <p class="task-details-description">@(string.IsNullOrWhiteSpace(selectedTaskDetails.Task.Description) ? "No description provided." : selectedTaskDetails.Task.Description)</p>
+                            <h3>Activity</h3>
+                            @if (selectedTaskDetails.Activities.Count == 0)
+                            {
+                                <p class="task-details-muted">No activity yet.</p>
+                            }
+                            else
+                            {
+                                <div class="task-details-activity-list">
+                                    @foreach (var activity in selectedTaskDetails.Activities)
+                                    {
+                                        <div class="task-details-activity-item">
+                                            <span class="task-details-activity-dot"></span>
+                                            <div><strong>@activity.ActorName</strong><p>@activity.Description</p><small>@activity.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</small></div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <aside class="task-details-comments">
+                            <h3>Comments <span>@selectedTaskDetails.Comments.Count</span></h3>
+                            <div class="task-details-comment-list">
+                                @if (selectedTaskDetails.Comments.Count == 0)
+                                {
+                                    <p class="task-details-muted">No comments yet.</p>
+                                }
+                                else
+                                {
+                                    @foreach (var comment in selectedTaskDetails.Comments)
+                                    {
+                                        <article class="task-details-comment">
+                                            <div class="task-details-comment-heading"><strong>@comment.AuthorName</strong><small>@comment.CreatedAtUtc.ToLocalTime().ToString("dd MMM, HH:mm")</small></div>
+                                            <p>@comment.Content</p>
+                                        </article>
+                                    }
+                                }
+                            </div>
+                            <div class="task-details-comment-compose">
+                                <textarea @bind="newComment" placeholder="Write a comment…" rows="3"></textarea>
+                                <button type="button" class="kanban-primary-button" @onclick="AddComment" disabled="@isAddingComment">@(isAddingComment ? "Sending…" : "Send")</button>
+                            </div>
+                        </aside>
+                    </div>
+                }
+            </section>
+        </div>
+    }
+
+    <footer class="kanban-board-footer">
+        <span>Showing active workflow</span>
+        <span>Changes are loaded from your workspace API</span>
+    </footer>
+</div>
+
+@code {
+    private List<TaskDto>? tasks;
+
+    private string title = "";
+    private string description = "";
+    private string error = "";
+
+    private int projectId = 1;
+    private int priority = 1;
+    private DateTime? deadline;
+
+    private bool isLoading = true;
+    private bool isAdmin;
+    private bool isCreating;
+    private bool showCreatePanel;
+    private int? draggedTaskId;
+    private int? isMovingTaskId;
+    private WorkItemStatus? dragOverStatus;
+    private bool showTaskDetails;
+    private bool isDetailsLoading;
+    private bool isAddingComment;
+    private string detailsError = "";
+    private string newComment = "";
+    private TaskDetailsDto? selectedTaskDetails;
+
+    private readonly (WorkItemStatus Status, string Title, string DotClass)[] columns =
+    [
+        (WorkItemStatus.Todo, "To do", "dot-todo"),
+        (WorkItemStatus.InProgress, "In progress", "dot-progress"),
+        (WorkItemStatus.InReview, "In review", "dot-review"),
+        (WorkItemStatus.ChangesRequested, "Changes requested", "dot-changes"),
+        (WorkItemStatus.Done, "Done", "dot-done")
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        isAdmin = authState.User.IsInRole("Admin");
+        await Load();
+    }
+
+    private List<TaskDto> GetTasks(WorkItemStatus status) =>
+        tasks?.Where(task => task.Status == status).OrderBy(task => task.DueDateUtc ?? DateTime.MaxValue).ToList() ?? [];
+
+    private async Task Load()
+    {
+        try
+        {
+            error = "";
+            isLoading = true;
+            tasks = await Api.GetAsync<List<TaskDto>>("api/tasks");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            tasks = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ToggleCreatePanel() => showCreatePanel = !showCreatePanel;
+
+    private void StartDragging(int taskId)
+    {
+        if (isMovingTaskId.HasValue)
+            return;
+
+        draggedTaskId = taskId;
+        dragOverStatus = null;
+        error = "";
+    }
+
+    private void EndDragging(DragEventArgs _)
+    {
+        draggedTaskId = null;
+        dragOverStatus = null;
+    }
+
+    private void SetDragOver(WorkItemStatus status)
+    {
+        if (draggedTaskId.HasValue)
+            dragOverStatus = status;
+    }
+
+    private void ClearDragOver(WorkItemStatus status)
+    {
+        if (dragOverStatus == status)
+            dragOverStatus = null;
+    }
+
+    private async Task DropOnColumn(WorkItemStatus targetStatus)
+    {
+        dragOverStatus = null;
+
+        if (!draggedTaskId.HasValue || isMovingTaskId.HasValue)
+            return;
+
+        var taskId = draggedTaskId.Value;
+        draggedTaskId = null;
+
+        var task = tasks?.FirstOrDefault(item => item.Id == taskId);
+        if (task is null || task.Status == targetStatus)
+            return;
+
+        if (!IsAllowedDragTransition(task.Status, targetStatus))
+        {
+            error = GetTransitionError(task.Status, targetStatus);
+            return;
+        }
+
+        try
+        {
+            error = "";
+            isMovingTaskId = taskId;
+
+            switch (targetStatus)
+            {
+                case WorkItemStatus.Todo:
+                case WorkItemStatus.InProgress:
+                    await Api.PatchAsync<ChangeTaskStatusRequest, object>(
+                        $"api/tasks/{taskId}/status",
+                        new ChangeTaskStatusRequest(targetStatus));
+                    break;
+
+                case WorkItemStatus.InReview:
+                    await Api.PostAsync<SubmitTaskForReviewRequest, object>(
+                        $"api/tasks/{taskId}/submit-review",
+                        new SubmitTaskForReviewRequest(null));
+                    break;
+
+                case WorkItemStatus.ChangesRequested:
+                    await Api.PostAsync<ReviewTaskRequest, object>(
+                        $"api/tasks/{taskId}/review",
+                        new ReviewTaskRequest(false, "Changes requested"));
+                    break;
+
+                case WorkItemStatus.Done:
+                    await Api.PostAsync<ReviewTaskRequest, object>(
+                        $"api/tasks/{taskId}/review",
+                        new ReviewTaskRequest(true, "Approved"));
+                    break;
+            }
+
+            await RefreshBoard();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isMovingTaskId = null;
+            dragOverStatus = null;
+        }
+    }
+
+    private bool IsAllowedDragTransition(
+        WorkItemStatus current,
+        WorkItemStatus target)
+    {
+        // Every authenticated user may submit a task for review.
+        if (target == WorkItemStatus.InReview &&
+            current == WorkItemStatus.InProgress)
+            return true;
+
+        // Returning a task from review, requesting changes, and approving it
+        // are administrative review actions.
+        if (current == WorkItemStatus.InReview && !isAdmin)
+            return false;
+
+        return (current, target) switch
+        {
+            (WorkItemStatus.Todo, WorkItemStatus.InProgress) => true,
+            (WorkItemStatus.InProgress, WorkItemStatus.Todo) => true,
+            (WorkItemStatus.ChangesRequested, WorkItemStatus.InProgress) => true,
+            (WorkItemStatus.InReview, WorkItemStatus.InProgress) => isAdmin,
+            (WorkItemStatus.InReview, WorkItemStatus.ChangesRequested) => isAdmin,
+            (WorkItemStatus.InReview, WorkItemStatus.Done) => isAdmin,
+            _ => false
+        };
+    }
+
+    private string GetTransitionError(
+        WorkItemStatus current,
+        WorkItemStatus target)
+    {
+        if (!isAdmin && current == WorkItemStatus.InReview)
+            return "Only an Admin can return a task from review, request changes, or approve it.";
+
+        return $"This move is not allowed: {GetStatusLabel(current)} → {GetStatusLabel(target)}.";
+    }
+
+    private static string GetStatusLabel(WorkItemStatus status) => status switch
+    {
+        WorkItemStatus.Todo => "To do",
+        WorkItemStatus.InProgress => "In progress",
+        WorkItemStatus.InReview => "In review",
+        WorkItemStatus.ChangesRequested => "Changes requested",
+        WorkItemStatus.Done => "Done",
+        _ => status.ToString()
+    };
+
+    private async Task RefreshBoard()
+    {
+        tasks = await Api.GetAsync<List<TaskDto>>("api/tasks");
+    }
+
+    private async Task OpenTaskDetails(int taskId)
+    {
+        showTaskDetails = true;
+        isDetailsLoading = true;
+        detailsError = "";
+        selectedTaskDetails = null;
+        newComment = "";
+
+        try
+        {
+            selectedTaskDetails = await Api.GetAsync<TaskDetailsDto>($"api/tasks/{taskId}");
+            if (selectedTaskDetails is null)
+                detailsError = "The server returned no task details.";
+        }
+        catch (Exception ex)
+        {
+            detailsError = ex.Message;
+        }
+        finally
+        {
+            isDetailsLoading = false;
+        }
+    }
+
+    private void CloseTaskDetails()
+    {
+        showTaskDetails = false;
+        selectedTaskDetails = null;
+        detailsError = "";
+        newComment = "";
+    }
+
+    private async Task AddComment()
+    {
+        if (selectedTaskDetails is null || string.IsNullOrWhiteSpace(newComment) || isAddingComment)
+            return;
+
+        try
+        {
+            isAddingComment = true;
+            var taskId = selectedTaskDetails.Task.Id;
+            await Api.PostAsync<AddTaskCommentRequest, object>(
+                $"api/tasks/{taskId}/comments",
+                new AddTaskCommentRequest(newComment.Trim()));
+
+            newComment = "";
+            selectedTaskDetails = await Api.GetAsync<TaskDetailsDto>($"api/tasks/{taskId}");
+        }
+        catch (Exception ex)
+        {
+            detailsError = ex.Message;
+        }
+        finally
+        {
+            isAddingComment = false;
+        }
+    }
+
+    private async Task Create()
+    {
+        if (isCreating) return;
+        error = "";
+
+        if (projectId <= 0)
+        {
+            error = "Please enter a valid Project ID.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            error = "Task title is required.";
+            return;
+        }
+        if (deadline.HasValue && deadline.Value.Date < DateTime.Today)
+        {
+            error = "Deadline cannot be in the past.";
+            return;
+        }
+
+        try
+        {
+            isCreating = true;
+            DateTime? dueDateUtc = deadline.HasValue
+                ? DateTime.SpecifyKind(deadline.Value.Date, DateTimeKind.Local).ToUniversalTime()
+                : null;
+
+            await Api.PostAsync<CreateTaskRequest, TaskDto>("api/tasks", new CreateTaskRequest(
+                title.Trim(), description.Trim(), (TaskPriority)priority, projectId, null, dueDateUtc));
+
+            title = "";
+            description = "";
+            deadline = null;
+            priority = 1;
+            showCreatePanel = false;
+            await Load();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isCreating = false;
+        }
+    }
+
+    private static string GetPriorityClass(TaskPriority value) => value switch
+    {
+        TaskPriority.Critical => "priority-critical",
+        TaskPriority.High => "priority-high",
+        TaskPriority.Medium => "priority-medium",
+        _ => "priority-low"
+    };
+
+    private static string GetInitials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "?";
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1
+            ? string.Concat(char.ToUpperInvariant(parts[0][0]), char.ToUpperInvariant(parts[^1][0]))
+            : name[..1].ToUpperInvariant();
+    }
+}

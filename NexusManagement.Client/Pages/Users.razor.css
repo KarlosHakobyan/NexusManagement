@@ -1,0 +1,161 @@
+﻿
+/* =========================================
+   USERS PAGE
+   ========================================= */
+
+h1 {
+    margin: 8px 0 22px;
+    color: var(--text);
+    font: 800 30px Manrope, sans-serif;
+    letter-spacing: -0.8px;
+}
+
+/* =========================================
+   REFRESH BUTTON
+   ========================================= */
+
+button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 10px 16px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .18s ease, transform .18s ease;
+}
+
+    button:hover {
+        background: var(--accent-hover);
+    }
+
+    button:active {
+        transform: translateY(1px);
+    }
+
+/* =========================================
+   USERS TABLE CONTAINER
+   ========================================= */
+
+.panel {
+    margin-top: 20px;
+    padding: 22px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+    /* =========================================
+   TABLE
+   ========================================= */
+
+    .panel table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+
+    .panel thead {
+        background: var(--surface-soft);
+    }
+
+    .panel th {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .6px;
+    }
+
+    .panel td {
+        padding: 16px;
+        border-bottom: 1px solid var(--border);
+        color: var(--text);
+        font-size: 12px;
+    }
+
+    .panel tbody tr {
+        transition: background .15s ease;
+    }
+
+        .panel tbody tr:hover {
+            background: var(--surface-soft);
+        }
+
+        .panel tbody tr:last-child td {
+            border-bottom: 0;
+        }
+
+    /* Name */
+    .panel tbody td:first-child {
+        font-weight: 700;
+    }
+
+    /* Email */
+    .panel tbody td:nth-child(2) {
+        color: var(--muted);
+    }
+
+    /* Roles */
+    .panel tbody td:last-child {
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+/* =========================================
+   LOADING
+   ========================================= */
+
+p:not(.error) {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+/* =========================================
+   ERROR
+   ========================================= */
+
+.error {
+    margin: 16px 0;
+    padding: 12px 15px;
+    border: 1px solid #fecaca;
+    border-radius: 9px;
+    background: #fef2f2;
+    color: #dc2626;
+    font-size: 12px;
+    white-space: pre-wrap;
+}
+
+/* =========================================
+   RESPONSIVE
+   ========================================= */
+
+@media (max-width: 650px) {
+    h1 {
+        font-size: 26px;
+    }
+
+    .panel {
+        padding: 12px;
+        overflow-x: auto;
+    }
+
+        .panel table {
+            min-width: 520px;
+        }
+
+        .panel th,
+        .panel td {
+            padding: 12px;
+        }
+}

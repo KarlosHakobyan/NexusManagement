@@ -1,0 +1,287 @@
+﻿@page "/"
+@attribute [Authorize]
+
+@inject ApiClient Api
+
+<PageTitle>Overview · NexusManagement</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <div class="eyebrow">OVERVIEW</div>
+        <h1>Good to see you<span class="heading-period">.</span></h1>
+        <p class="page-subtitle">
+            Here’s what’s happening across your workspace today.
+        </p>
+    </div>
+
+    <div class="heading-date">
+        @DateTime.Now.ToString("dddd, dd MMMM yyyy")
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-error">@error</div>
+}
+
+@if (isLoading)
+{
+    <div class="loading-card">
+        <span class="inline-spinner"></span>
+        Loading your workspace…
+    </div>
+}
+else
+{
+    <section class="stats-grid">
+        <article class="stat-card">
+            <div class="stat-topline">
+                <span class="stat-label">Total projects</span>
+                <span class="stat-icon stat-icon-green">▦</span>
+            </div>
+            <div class="stat-value">@projectCount</div>
+            <div class="stat-foot">Projects in your workspace</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-topline">
+                <span class="stat-label">Total tasks</span>
+                <span class="stat-icon stat-icon-blue">✓</span>
+            </div>
+            <div class="stat-value">@taskCount</div>
+            <div class="stat-foot">Tasks currently tracked</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-topline">
+                <span class="stat-label">In progress</span>
+                <span class="stat-icon stat-icon-amber">◷</span>
+            </div>
+            <div class="stat-value">@inProgressCount</div>
+            <div class="stat-foot">Tasks being worked on</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-topline">
+                <span class="stat-label">Completed</span>
+                <span class="stat-icon stat-icon-violet">✦</span>
+            </div>
+            <div class="stat-value">@doneCount</div>
+            <div class="stat-foot">@completionRate% completion rate</div>
+        </article>
+    </section>
+
+    <section class="dashboard-grid">
+        <article class="surface-card">
+            <div class="section-heading">
+                <div>
+                    <h2>Task progress</h2>
+                    <p>Current status distribution</p>
+                </div>
+                <span class="soft-tag">All tasks</span>
+            </div>
+
+            <div class="progress-summary">
+                <div class="progress-ring"
+                     style="@($"--progress:{completionRate}%")">
+                    <div class="progress-ring-inner">
+                        <strong>@completionRate%</strong>
+                        <span>completed</span>
+                    </div>
+                </div>
+
+                <div class="progress-legend">
+                    <div>
+                        <span class="legend-dot dot-todo"></span>
+                        <span>To do</span>
+                        <strong>@todoCount</strong>
+                    </div>
+                    <div>
+                        <span class="legend-dot dot-progress"></span>
+                        <span>In progress</span>
+                        <strong>@inProgressCount</strong>
+                    </div>
+                    <div>
+                        <span class="legend-dot dot-done"></span>
+                        <span>Done</span>
+                        <strong>@doneCount</strong>
+                    </div>
+                </div>
+            </div>
+        </article>
+
+        <article class="surface-card">
+            <div class="section-heading">
+                <div>
+                    <h2>Quick actions</h2>
+                    <p>Jump back into your work</p>
+                </div>
+            </div>
+
+            <div class="quick-actions">
+                <a class="quick-action" href="/projects">
+                    <span class="quick-action-icon">▦</span>
+                    <span>
+                        <strong>Explore projects</strong>
+                        <small>View project activity</small>
+                    </span>
+                    <span class="quick-arrow">↗</span>
+                </a>
+
+                <a class="quick-action" href="/tasks">
+                    <span class="quick-action-icon">✓</span>
+                    <span>
+                        <strong>Manage tasks</strong>
+                        <small>Track priorities and progress</small>
+                    </span>
+                    <span class="quick-arrow">↗</span>
+                </a>
+
+                <a class="quick-action" href="/chat">
+                    <span class="quick-action-icon">◌</span>
+                    <span>
+                        <strong>Team chat</strong>
+                        <small>Connect with your team</small>
+                    </span>
+                    <span class="quick-arrow">↗</span>
+                </a>
+            </div>
+        </article>
+    </section>
+
+    <section class="surface-card recent-card">
+        <div class="section-heading">
+            <div>
+                <h2>Recent tasks</h2>
+                <p>Your latest workspace activity</p>
+            </div>
+            <a class="text-link" href="/tasks">
+                View all tasks <span>→</span>
+            </a>
+        </div>
+
+        @if (recentTasks.Count == 0)
+        {
+            <div class="empty-state">
+                <span class="empty-state-icon">✓</span>
+                <strong>No tasks yet</strong>
+                <p>Create your first task to start tracking progress.</p>
+                <a class="button button-primary" href="/tasks">Go to tasks</a>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Task</th>
+                            <th>Project</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var task in recentTasks)
+                        {
+                            <tr>
+                                <td>
+                                    <strong class="table-primary">@task.Title</strong>
+                                    <small class="table-secondary">@task.Description</small>
+                                </td>
+                                <td><span class="muted-cell">#@task.ProjectId</span></td>
+                                <td>
+                                    <span class="@GetPriorityClass(task.Priority)">
+                                        @task.Priority
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="@GetStatusClass(task.Status)">
+                                        @FormatStatus(task.Status)
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private bool isLoading = true;
+    private string error = string.Empty;
+
+    private int projectCount;
+    private int taskCount;
+    private int todoCount;
+    private int inProgressCount;
+    private int doneCount;
+    private int completionRate;
+
+    private List<TaskDto> recentTasks = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var projects =
+                await Api.GetAsync<List<ProjectDto>>("api/projects") ?? new();
+
+            var tasks =
+                await Api.GetAsync<List<TaskDto>>("api/tasks") ?? new();
+
+            projectCount = projects.Count;
+            taskCount = tasks.Count;
+
+            todoCount = tasks.Count(t => t.Status == WorkItemStatus.Todo);
+            inProgressCount = tasks.Count(t => t.Status == WorkItemStatus.InProgress);
+            doneCount = tasks.Count(t => t.Status == WorkItemStatus.Done);
+
+            completionRate = taskCount == 0
+                ? 0
+                : (int)Math.Round(doneCount * 100d / taskCount);
+
+            recentTasks = tasks
+                .OrderByDescending(t => t.Id)
+                .Take(5)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string FormatStatus(WorkItemStatus status) =>
+        status switch
+        {
+            WorkItemStatus.Todo => "To do",
+            WorkItemStatus.InProgress => "In progress",
+            WorkItemStatus.Done => "Done",
+            _ => status.ToString()
+        };
+
+    private static string GetStatusClass(WorkItemStatus status) =>
+        status switch
+        {
+            WorkItemStatus.Todo => "status-pill status-todo",
+            WorkItemStatus.InProgress => "status-pill status-progress",
+            WorkItemStatus.Done => "status-pill status-done",
+            _ => "status-pill"
+        };
+
+    private static string GetPriorityClass(TaskPriority priority) =>
+        priority switch
+        {
+            TaskPriority.Critical => "priority-text priority-critical",
+            TaskPriority.High => "priority-text priority-high",
+            TaskPriority.Medium => "priority-text priority-medium",
+            _ => "priority-text priority-low"
+        };
+}

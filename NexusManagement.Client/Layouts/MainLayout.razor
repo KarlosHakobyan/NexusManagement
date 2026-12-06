@@ -1,0 +1,183 @@
+﻿@inherits LayoutComponentBase
+
+@inject NavigationManager Nav
+@inject AuthState Auth
+@inject IJSRuntime JS
+
+<div class="app-shell" data-theme="@theme">
+    <aside class="sidebar">
+        <a class="brand" href="/">
+            <span class="brand-mark">N</span>
+            <span>NEXUS<span class="brand-dot">.</span></span>
+        </a>
+
+        <div class="workspace-label">WORKSPACE</div>
+
+        <AuthorizeView Context="userContext">
+            <Authorized>
+                <nav class="side-nav">
+                    <NavLink href="/" Match="NavLinkMatch.All">
+                        <span class="nav-icon">⌂</span><span>Overview</span>
+                    </NavLink>
+                    <NavLink href="/projects">
+                        <span class="nav-icon">▦</span><span>Projects</span>
+                    </NavLink>
+                    <NavLink href="/tasks">
+                        <span class="nav-icon">✓</span><span>Tasks</span>
+                    </NavLink>
+
+                    <AuthorizeView Roles="Admin" Context="adminContext">
+                        <div class="workspace-label nav-section-label">ADMINISTRATION</div>
+                        <NavLink href="/users">
+                            <span class="nav-icon">♙</span><span>Team members</span>
+                        </NavLink>
+                    </AuthorizeView>
+
+                    <NavLink href="/notifications">
+                        <span class="nav-icon">♧</span><span>Notifications</span>
+                    </NavLink>
+                    <NavLink href="/chat">
+                        <span class="nav-icon">◌</span><span>Team chat</span>
+                    </NavLink>
+                </nav>
+
+                <div class="sidebar-bottom">
+                    <div class="sidebar-user">
+                        <div class="avatar avatar-sidebar">
+                            @GetInitials(userContext.User.Identity?.Name)
+                        </div>
+                        <div class="sidebar-user-copy">
+                            <strong>@(userContext.User.Identity?.Name ?? "Nexus user")</strong>
+                            <span>@GetRole(userContext.User)</span>
+                        </div>
+                    </div>
+
+                    <button class="sidebar-signout" @onclick="LogoutAsync">
+                        <span class="nav-icon">↪</span> Sign out
+                    </button>
+                </div>
+            </Authorized>
+
+            <NotAuthorized>
+                <nav class="side-nav">
+                    <NavLink href="/login">
+                        <span class="nav-icon">→</span><span>Sign in</span>
+                    </NavLink>
+                    <NavLink href="/register">
+                        <span class="nav-icon">＋</span><span>Create account</span>
+                    </NavLink>
+                </nav>
+            </NotAuthorized>
+        </AuthorizeView>
+    </aside>
+
+    <div class="main-area">
+        <header class="topbar">
+            <div class="topbar-context">
+                <span class="topbar-eyebrow">NEXUS WORKSPACE</span>
+                <span class="topbar-title">Management workspace</span>
+            </div>
+
+            <div class="topbar-actions">
+                <button class="theme-toggle" type="button"
+                        title="Toggle theme"
+                        @onclick="ToggleThemeAsync">
+                    @if (theme == "dark")
+                    {
+                        <span>☀</span>
+                    
+                        <span>Light mode</span>
+                    }
+                    else
+                    {
+                        <span>☾</span>
+                    
+                        <span>Dark mode</span>
+                    }
+                </button>
+
+                <AuthorizeView>
+                    <Authorized Context="headerUser">
+                        <div class="avatar avatar-header">
+                            @GetInitials(headerUser.User.Identity?.Name)
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+            </div>
+        </header>
+
+        <main class="page-content">
+            @Body
+        </main>
+
+        <footer class="app-footer">
+            <span>© @DateTime.UtcNow.Year NexusManagement</span>
+            <span>Built for better teamwork <span class="footer-heart">◆</span></span>
+        </footer>
+    </div>
+</div>
+
+@code {
+    private string theme = "light";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            theme = await JS.InvokeAsync<string>("nexusTheme.get") ?? "light";
+
+            if (theme != "dark")
+                theme = "light";
+
+            StateHasChanged();
+        }
+        catch (JSException)
+        {
+            theme = "light";
+        }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        theme = theme == "dark" ? "light" : "dark";
+        await JS.InvokeVoidAsync("nexusTheme.set", theme);
+    }
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Nav.NavigateTo("/login", replace: true);
+    }
+
+    private static string GetInitials(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return "NX";
+
+        var name = value.Split('@')[0]
+            .Replace('.', ' ')
+            .Replace('_', ' ');
+
+        var parts = name.Split(
+            ' ',
+            StringSplitOptions.RemoveEmptyEntries);
+
+        return string.Concat(
+            parts.Take(2).Select(p => char.ToUpperInvariant(p[0])));
+    }
+
+    private static string GetRole(
+        System.Security.Claims.ClaimsPrincipal user)
+    {
+        if (user.IsInRole("Admin"))
+            return "Administrator";
+
+        if (user.IsInRole("Moderator"))
+            return "Moderator";
+
+        return "Customer";
+    }
+}

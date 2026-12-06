@@ -1,0 +1,32 @@
+﻿@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<p>Redirecting…</p>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var current = Navigation.ToBaseRelativePath(Navigation.Uri);
+
+        var returnUrl = string.IsNullOrWhiteSpace(current)
+            ? "/"
+            : "/" + current;
+
+        var state = AuthenticationStateTask is null
+            ? await AuthenticationStateProvider.GetAuthenticationStateAsync()
+            : await AuthenticationStateTask;
+
+        if (state.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("/access-denied", replace: true);
+            return;
+        }
+
+        Navigation.NavigateTo(
+            $"/login?returnUrl={Uri.EscapeDataString(returnUrl)}",
+            replace: true);
+    }
+}

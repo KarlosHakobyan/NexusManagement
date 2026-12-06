@@ -1,0 +1,89 @@
+﻿
+@page "/notifications"
+@attribute [Authorize]
+
+@inject ApiClient Api
+
+<PageTitle>Notifications</PageTitle>
+
+<h1>Notifications</h1>
+
+<button @onclick="Load">Refresh</button>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <p class="error">@error</p>
+}
+
+@if (notifications is null)
+{
+    <p>Loading…</p>
+}
+else if (notifications.Count == 0)
+{
+    <p>No notifications.</p>
+}
+else
+{
+    @foreach (var notification in notifications)
+    {
+        <div class="panel">
+            <strong>@notification.Title</strong>
+            <p>@notification.Message</p>
+
+            <small>
+                @notification.CreatedAtUtc.ToLocalTime()
+                · @(notification.IsRead ? "Read" : "Unread")
+            </small>
+
+            @if (!notification.IsRead)
+            {
+                <button @onclick="() => MarkRead(notification.Id)">
+                    Mark read
+                </button>
+            }
+        </div>
+    }
+}
+
+@code {
+    private List<NotificationDto>? notifications;
+    private string error = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        try
+        {
+            error = "";
+            notifications = await Api.GetAsync<List<NotificationDto>>(
+                "api/notifications");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task MarkRead(int id)
+    {
+        try
+        {
+            error = "";
+
+            await Api.PutNoContentAsync(
+                $"api/notifications/{id}/read",
+                new { });
+
+            await Load();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,141 @@
+
+@page "/chat"
+@attribute [Authorize]
+@implements IAsyncDisposable
+
+@using Microsoft.AspNetCore.SignalR.Client
+
+@inject AuthState Auth
+@inject HttpClient Http
+@inject IConfiguration Config
+@inject NavigationManager Navigation
+
+<PageTitle>Team chat</PageTitle>
+
+<h1>Team chat</h1>
+
+<div class="panel chat-panel">
+    <div class="messages">
+        @foreach (var item in messages)
+        {
+            <div class="message">
+                <strong>@item.SenderName</strong>
+                <p>@item.Message</p>
+                <small>@item.SentAtUtc.ToLocalTime()</small>
+            </div>
+        }
+    </div>
+
+    <form class="chat-input"
+          @onsubmit="SendAsync"
+          @onsubmit:preventDefault>
+
+        <input @bind="message"
+               @bind:event="oninput"
+               placeholder="Write a message…" />
+
+        <button type="submit"
+                disabled="@(hub?.State != HubConnectionState.Connected
+                            || string.IsNullOrWhiteSpace(message))">
+            Send
+        </button>
+    </form>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="error">@error</p>
+    }
+</div>
+
+@code {
+    private HubConnection? hub;
+    private List<ChatMessageDto> messages = new();
+
+    private string message = "";
+    private string error = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var token = await Auth.GetTokenAsync();
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        var baseUrl = Config["ApiBaseUrl"] ?? "https://localhost:7001/";
+        var apiBaseUri = new Uri(baseUrl);
+        var hubUri = new Uri(apiBaseUri, "hubs/chat");
+
+        hub = new HubConnectionBuilder()
+            .WithUrl(hubUri, options =>
+            {
+                options.AccessTokenProvider =
+                    () => Task.FromResult<string?>(token);
+            })
+            .WithAutomaticReconnect()
+            .Build();
+
+        hub.On<ChatMessageDto>("ReceiveMessage", item =>
+        {
+            _ = InvokeAsync(() =>
+            {
+                messages.Add(item);
+                StateHasChanged();
+            });
+        });
+
+        try
+        {
+            await hub.StartAsync();
+
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                new Uri(apiBaseUri, "api/chat/recent"));
+
+            request.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer", token);
+
+            using var response = await Http.SendAsync(request);
+
+            response.EnsureSuccessStatusCode();
+
+            messages = await response.Content
+                .ReadFromJsonAsync<List<ChatMessageDto>>()
+                ?? new List<ChatMessageDto>();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (hub?.State != HubConnectionState.Connected ||
+            string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        try
+        {
+            await hub.InvokeAsync("SendMessage", message.Trim());
+            message = "";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hub is not null)
+        {
+            await hub.DisposeAsync();
+        }
+    }
+}

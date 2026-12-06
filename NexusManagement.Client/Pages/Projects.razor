@@ -1,0 +1,402 @@
+@page "/projects"
+@attribute [Authorize]
+
+@inject ApiClient Api
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IJSRuntime JS
+
+<PageTitle>Projects · NexusManagement</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <div class="eyebrow">WORKSPACE / PROJECTS</div>
+        <h1>Projects<span class="heading-period">.</span></h1>
+        <p class="page-subtitle">
+            Organize work, track progress and keep your team aligned.
+        </p>
+    </div>
+
+    @if (canManage)
+    {
+        <button class="button button-primary" @onclick="OpenCreate">
+            + New project
+        </button>
+    }
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-error">@error</div>
+}
+
+<div class="projects-toolbar">
+    <div class="search-box">
+        <span>⌕</span>
+        <input placeholder="Search projects..."
+               @bind="search"
+               @bind:event="oninput" />
+    </div>
+
+    <button class="button button-secondary"
+            @onclick="LoadProjects"
+            disabled="@isLoading">
+        ↻ Refresh
+    </button>
+</div>
+
+@if (isLoading)
+{
+    <div class="loading-card">
+        <span class="inline-spinner"></span>
+        Loading projects...
+    </div>
+}
+else if (!FilteredProjects.Any())
+{
+    <div class="surface-card empty-state">
+        <span class="empty-state-icon">▦</span>
+        <strong>No projects found</strong>
+
+        <p>
+            @(string.IsNullOrWhiteSpace(search)
+                    ? "There are no projects yet."
+                    : "Try another search term.")
+    </p>
+
+    @if (canManage && string.IsNullOrWhiteSpace(search))
+        {
+            <button class="button button-primary" @onclick="OpenCreate">
+                Create your first project
+            </button>
+        }
+    </div>
+}
+else
+{
+    <div class="projects-summary">
+        <strong>@FilteredProjects.Count()</strong> projects found
+    </div>
+
+    <div class="projects-grid">
+        @foreach (var project in FilteredProjects)
+        {
+            <article class="project-card" @key="project.Id">
+                <div class="project-card-top">
+                    <div class="project-symbol">▦</div>
+
+                    <div class="project-card-actions">
+                        @if (canManage)
+                        {
+                            <button class="icon-button"
+                                    title="Edit project"
+                                    @onclick="() => OpenEdit(project)">
+                                ✎
+                            </button>
+                        }
+
+                        @if (isAdmin)
+                        {
+                            <button class="icon-button danger-icon"
+                                    title="Delete project"
+                                    @onclick="() => DeleteProject(project)">
+                                ×
+                            </button>
+                        }
+                </div>
+            </div>
+
+            <h2>@project.Name</h2>
+
+            <p class="project-description">
+                @(string.IsNullOrWhiteSpace(project.Description)
+                            ? "No description provided."
+                            : project.Description)
+        </p>
+
+                <div class="project-meta">
+                    <div class="project-owner">
+                        <span class="mini-avatar">
+                            @GetInitials(project.OwnerName)
+                        </span>
+
+                        <span>@project.OwnerName</span>
+                    </div>
+
+                    <span class="project-task-count">
+                        @project.TaskCount tasks
+                    </span>
+                </div>
+
+                <div class="project-card-footer">
+                    <span>
+                        Created @project.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy")
+                    </span>
+                </div>
+            </article>
+        }
+    </div>
+}
+
+@if (showForm)
+{
+    <div class="modal-backdrop" @onclick="CloseForm">
+        <section class="project-modal" @onclick:stopPropagation="true">
+
+            <div class="modal-header">
+                <div>
+                    <div class="eyebrow">PROJECT MANAGEMENT</div>
+
+                    <h2>@(isEditing ? "Edit project" : "Create project")</h2>
+
+                    <p>
+                        @(isEditing
+                                            ? "Update the project information."
+                                            : "Add a new project to your workspace.")
+                </p>
+            </div>
+
+                <button class="modal-close" @onclick="CloseForm">×</button>
+            </div>
+
+            <div class="modal-body">
+                <label for="projectName">Project name</label>
+
+                <input id="projectName"
+                       class="form-control"
+                       placeholder="e.g. Website redesign"
+                       maxlength="120"
+                       @bind="formName"
+                       @bind:event="oninput" />
+
+                <label for="projectDescription">Description</label>
+
+                <textarea id="projectDescription"
+                          class="form-control"
+                          rows="4"
+                          maxlength="2000"
+                          placeholder="Describe the project..."
+                          @bind="formDescription"
+                          @bind:event="oninput"></textarea>
+
+            @if (!string.IsNullOrWhiteSpace(formError))
+                {
+                    <div class="alert alert-error">@formError</div>
+                }
+        </div>
+
+        <div class="modal-footer">
+            <button class="button button-secondary"
+                    @onclick="CloseForm"
+                    disabled="@isSaving">
+                Cancel
+            </button>
+
+            <button class="button button-primary"
+                    @onclick="SaveProject"
+                    disabled="@isSaving">
+                @(isSaving
+                                ? "Saving..."
+                                : isEditing ? "Save changes" : "Create project")
+            </button>
+        </div>
+
+        </section>
+    </div>
+}
+
+@code {
+    private List<ProjectDto> projects = new();
+
+    private string search = "";
+    private string error = "";
+
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool showForm;
+    private bool isEditing;
+    private bool canManage;
+    private bool isAdmin;
+
+    private int editingId;
+
+    private string formName = "";
+    private string formDescription = "";
+    private string formError = "";
+
+    private IEnumerable<ProjectDto> FilteredProjects =>
+        projects.Where(p =>
+            string.IsNullOrWhiteSpace(search) ||
+            (p.Name ?? "").Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            (p.Description ?? "").Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            (p.OwnerName ?? "").Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState =
+            await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+        var user = authState.User;
+
+        isAdmin = user.IsInRole("Admin");
+        canManage = isAdmin || user.IsInRole("Moderator");
+
+        await LoadProjects();
+    }
+
+    private async Task LoadProjects()
+    {
+        isLoading = true;
+        error = "";
+
+        try
+        {
+            projects =
+                await Api.GetAsync<List<ProjectDto>>("api/projects") ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenCreate()
+    {
+        if (!canManage)
+            return;
+
+        isEditing = false;
+        editingId = 0;
+        formName = "";
+        formDescription = "";
+        formError = "";
+        showForm = true;
+    }
+
+    private void OpenEdit(ProjectDto project)
+    {
+        if (!canManage)
+            return;
+
+        isEditing = true;
+        editingId = project.Id;
+        formName = project.Name;
+        formDescription = project.Description ?? "";
+        formError = "";
+        showForm = true;
+    }
+
+    private void CloseForm()
+    {
+        if (isSaving)
+            return;
+
+        showForm = false;
+    }
+
+    private async Task SaveProject()
+    {
+        if (isSaving || !canManage)
+            return;
+
+        formError = "";
+
+        if (string.IsNullOrWhiteSpace(formName))
+        {
+            formError = "Project name is required.";
+            return;
+        }
+
+        if (formName.Trim().Length > 120)
+        {
+            formError = "Project name cannot exceed 120 characters.";
+            return;
+        }
+
+        if (formDescription.Length > 2000)
+        {
+            formError = "Description cannot exceed 2000 characters.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            if (isEditing)
+            {
+                var request = new UpdateProjectRequest(
+                    formName.Trim(),
+                    formDescription.Trim(),
+                    null);
+
+                await Api.PutAsync<UpdateProjectRequest, ProjectDto>(
+                    $"api/projects/{editingId}",
+                    request);
+            }
+            else
+            {
+                var request = new CreateProjectRequest(
+                    formName.Trim(),
+                    formDescription.Trim(),
+                    null);
+
+                await Api.PostAsync<CreateProjectRequest, ProjectDto>(
+                    "api/projects",
+                    request);
+            }
+
+            showForm = false;
+            await LoadProjects();
+        }
+        catch (Exception ex)
+        {
+            formError = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DeleteProject(ProjectDto project)
+    {
+        if (!isAdmin)
+            return;
+
+        var confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            $"Delete project '{project.Name}'? This action cannot be undone.");
+
+        if (!confirmed)
+            return;
+
+        error = "";
+
+        try
+        {
+            await Api.DeleteAsync($"api/projects/{project.Id}");
+            await LoadProjects();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private static string GetInitials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "NA";
+
+        var parts = name.Split(
+            ' ',
+            StringSplitOptions.RemoveEmptyEntries);
+
+        return string.Concat(
+            parts.Take(2).Select(x => char.ToUpperInvariant(x[0])));
+    }
+}

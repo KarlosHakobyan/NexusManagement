@@ -1,0 +1,129 @@
+
+@page "/login"
+@attribute [AllowAnonymous]
+
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Nav
+
+<PageTitle>Sign in</PageTitle>
+
+<h1>Sign in</h1>
+
+<div class="form-panel">
+
+    @if (Registered == "true")
+    {
+        <p class="success">
+            Account created successfully. Please sign in.
+        </p>
+    }
+
+    <form @onsubmit="SubmitLogin"
+          @onsubmit:preventDefault="true">
+
+        <label for="email">Email</label>
+
+        <input id="email"
+               type="email"
+               @bind="email"
+               @bind:event="oninput"
+               autocomplete="username"
+               required />
+
+        <label for="password">Password</label>
+
+        <input id="password"
+               type="password"
+               @bind="password"
+               @bind:event="oninput"
+               autocomplete="current-password"
+               required />
+
+        <button type="submit" disabled="@isLoading">
+            @(isLoading ? "Signing in..." : "Sign in")
+        </button>
+
+    </form>
+
+    <p>
+        <a href="/register">Create an account</a>
+    </p>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="error">@error</p>
+    }
+
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery(Name = "registered")]
+    public string? Registered { get; set; }
+
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private string error = string.Empty;
+    private bool isLoading;
+
+    private async Task SubmitLogin()
+    {
+        if (isLoading)
+            return;
+
+        error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(email) ||
+            string.IsNullOrWhiteSpace(password))
+        {
+            error = "Please enter your email and password.";
+            return;
+        }
+
+        isLoading = true;
+
+        try
+        {
+            var result = await Api.PostAsync<LoginRequest, AuthResponse>(
+                "api/auth/login",
+                new LoginRequest(email.Trim(), password));
+
+            if (result is null || string.IsNullOrWhiteSpace(result.Token))
+            {
+                error = "The server returned an invalid authentication response.";
+                return;
+            }
+
+            await Auth.SetTokenAsync(result.Token);
+
+            var destination = IsSafeLocalUrl(ReturnUrl)
+                ? ReturnUrl!
+                : "/";
+
+            Nav.NavigateTo(destination, replace: true);
+        }
+        catch (HttpRequestException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            error = $"Authentication error: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static bool IsSafeLocalUrl(string? url)
+    {
+        return !string.IsNullOrWhiteSpace(url)
+            && url.StartsWith('/')
+            && !url.StartsWith("//", StringComparison.Ordinal)
+            && !url.StartsWith("/\\", StringComparison.Ordinal);
+    }
+}

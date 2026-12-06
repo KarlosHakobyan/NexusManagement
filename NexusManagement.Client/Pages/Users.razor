@@ -1,0 +1,69 @@
+
+@page "/users"
+@attribute [Authorize(Roles = "Admin")]
+
+@inject ApiClient Api
+
+<PageTitle>Team members</PageTitle>
+
+<h1>Team members</h1>
+
+<button @onclick="Load">Refresh</button>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <p class="error">@error</p>
+}
+
+@if (users is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="panel">
+        <table>
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Roles</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @foreach (var user in users)
+                {
+                    <tr>
+                        <td>@user.FullName</td>
+                        <td>@user.Email</td>
+                        <td>@string.Join(", ", user.Roles)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<UserDto>? users;
+    private string error = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        try
+        {
+            error = "";
+            users = await Api.GetAsync<List<UserDto>>("api/users");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,109 @@
+﻿@page "/register"
+@attribute [AllowAnonymous]
+
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Create account</PageTitle>
+
+<h1>Create account</h1>
+
+<div class="form-panel">
+    <form @onsubmit="SubmitRegistration" @onsubmit:preventDefault>
+        <label for="fullName">Full name</label>
+        <input id="fullName"
+               @bind="name"
+               @bind:event="oninput"
+               autocomplete="name"
+               required />
+
+        <label for="email">Email</label>
+        <input id="email"
+               @bind="email"
+               @bind:event="oninput"
+               type="email"
+               autocomplete="email"
+               required />
+
+        <label for="password">
+            Password (8+ characters, uppercase and digit)
+        </label>
+        <input id="password"
+               @bind="password"
+               @bind:event="oninput"
+               type="password"
+               autocomplete="new-password"
+               required />
+
+        <label for="confirmPassword">Confirm password</label>
+        <input id="confirmPassword"
+               @bind="confirmPassword"
+               @bind:event="oninput"
+               type="password"
+               autocomplete="new-password"
+               required />
+
+        <button type="submit" disabled="@isLoading">
+            @(isLoading ? "Creating account…" : "Register")
+        </button>
+    </form>
+
+    <p>
+        <a href="login">Already registered? Sign in</a>
+    </p>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="error">@error</p>
+    }
+</div>
+
+@code {
+    private string name = "";
+    private string email = "";
+    private string password = "";
+    private string confirmPassword = "";
+    private string error = "";
+    private bool isLoading;
+
+    private async Task SubmitRegistration()
+    {
+        if (isLoading)
+            return;
+
+        error = "";
+
+        if (password != confirmPassword)
+        {
+            error = "Passwords do not match.";
+            return;
+        }
+
+        isLoading = true;
+
+        try
+        {
+            var result = await Api.PostAsync<RegisterRequest, AuthResponse>(
+                "api/auth/register",
+                new RegisterRequest(name.Trim(), email.Trim(), password));
+
+            if (result is null || string.IsNullOrWhiteSpace(result.Token))
+            {
+                throw new InvalidOperationException(
+                    "The server did not return an authentication token.");
+            }
+
+            // New registrations receive the Customer role.
+            // The user must explicitly sign in.
+            Nav.NavigateTo("/login?registered=true", replace: true);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}
